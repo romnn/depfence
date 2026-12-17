@@ -222,6 +222,7 @@ fn governing_rule<'rules>(rules: &'rules [Rule], name: &str) -> Option<(usize, &
 mod tests {
     use color_eyre::eyre;
     use googletest::prelude::*;
+    use indoc::indoc;
 
     use guppy::graph::PackageGraph;
 
@@ -270,7 +271,7 @@ mod tests {
         };
         assert_that!(rule_index, eq(1));
         assert_that!(governing.crate_pattern.as_str(), eq("tree-sitter-yaml"));
-        assert_that!(governing.only.len(), eq(1));
+        assert_that!(governing.only, len(eq(1)));
         Ok(())
     }
 
@@ -382,8 +383,7 @@ mod tests {
     /// kebab-case keys.
     #[test]
     fn restrict_rules_parse_their_keys() -> eyre::Result<()> {
-        let policy = policy(
-            r#"
+        let policy = policy(indoc! {r#"
             [[tool.cargo.restrict]]
             crate = "mime"
             only = ["mime-type"]
@@ -394,8 +394,7 @@ mod tests {
             dependents = "all"
             any-dev-dependent = true
             reason = "sandbox"
-            "#,
-        )?;
+        "#})?;
         let [wrapper, sandbox] = policy.restrict.as_slice() else {
             eyre::bail!(
                 "expected two restrict rules, found {}",

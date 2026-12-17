@@ -48,20 +48,19 @@ impl Policy {
 mod tests {
     use color_eyre::eyre;
     use googletest::prelude::*;
+    use indoc::indoc;
 
     use super::Policy;
 
     /// A package manager depfence does not support is an error, not a table that checks nothing.
     #[test]
     fn unsupported_package_managers_are_errors() {
-        let policy = Policy::parse(
-            r#"
+        let policy = Policy::parse(indoc! {r#"
             [[tool.npm.forbid]]
             root = "app"
             crates = ["runtime"]
             reason = "test"
-            "#,
-        );
+        "#});
         assert_that!(policy.is_err(), eq(true));
     }
 

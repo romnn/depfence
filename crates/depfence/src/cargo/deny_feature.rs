@@ -195,6 +195,7 @@ mod tests {
     use color_eyre::eyre;
     use googletest::prelude::*;
     use guppy::graph::PackageGraph;
+    use indoc::indoc;
 
     use super::{Rule, check};
     use crate::cargo::fixture::{Dep, graph, policy};
@@ -313,8 +314,7 @@ mod tests {
     /// The rule reads its kebab-case keys, and an omitted exemption list exempts nobody.
     #[test]
     fn deny_feature_rules_parse_kebab_case_keys() -> eyre::Result<()> {
-        let policy = policy(
-            r#"
+        let policy = policy(indoc! {r#"
             [[tool.cargo.deny-feature]]
             crate = "serde_json"
             feature = "arbitrary_precision"
@@ -325,8 +325,7 @@ mod tests {
             crate = "serde_json"
             feature = "unbounded_depth"
             reason = "stack"
-            "#,
-        )?;
+        "#})?;
         let tools: Vec<_> = policy
             .deny_feature
             .iter()
