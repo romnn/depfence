@@ -34,6 +34,8 @@ Run a `task …` command exactly as written; do not substitute a hand-rolled `ca
 | `task test`             | run the tests with nextest                                 |
 | `task test:fc`          | run the tests for every feature combination (the CI gate)  |
 | `task lint:fc`          | clippy on every target and feature combination (the gate)  |
+| `task lint:ast`         | ast-grep rules, which every lint task also runs            |
+| `task cooldown:check`   | fail on a dependency younger than the cooldown (CI gate)   |
 | `task typos`            | spellcheck                                                 |
 | `task audit`            | security advisories                                        |
 | `task unused`           | unused dependencies                                        |
@@ -55,3 +57,11 @@ The crate has no library target, so there are no doctests.
 - Errors are `color_eyre::eyre` reports; the crate is a binary.
 - `unwrap`, `expect`, `panic!` and indexing are denied outside tests.
 - Fix clippy findings rather than silencing them; an `#[allow]` must carry a `reason`.
+
+## Releases
+
+- The user-facing surfaces are the `depfence` command line, its exit status and the
+  `depfence.toml` policy format; a patch release keeps all three working.
+- A pull request with a change users notice adds one bullet under `## Unreleased` in
+  `CHANGELOG.md`, and a breaking change leads with `**Breaking:**`.
+  CI, tooling, tests, refactors and dependency bumps get no entry.

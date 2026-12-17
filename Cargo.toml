@@ -6,6 +6,7 @@ members = ["crates/*"]
 version = "0.0.2"
 edition = "2024"
 license = "MIT"
+readme = "README.md"
 repository = "https://github.com/romnn/depfence"
 authors = ["romnn <contact@romnn.com>"]
 keywords = ["dependencies", "policy", "lint", "cargo", "cli"]
