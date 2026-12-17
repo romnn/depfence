@@ -34,7 +34,7 @@ Pick one:
 # With Homebrew
 brew install --cask romnn/tap/depfence
 
-# A prebuilt binary with cargo-binstall
+# With cargo-binstall
 cargo binstall depfence
 
 # From source, which compiles it and takes a few minutes
