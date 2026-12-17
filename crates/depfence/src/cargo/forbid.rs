@@ -246,6 +246,7 @@ mod tests {
     use color_eyre::eyre;
     use googletest::prelude::*;
     use guppy::graph::PackageGraph;
+    use indoc::indoc;
     use serde_json::json;
 
     use guppy::PackageId;
@@ -507,8 +508,7 @@ mod tests {
     /// A forbid rule reads its kebab-case feature keys, and a rule without them selects nothing.
     #[test]
     fn forbid_rules_parse_feature_keys() -> eyre::Result<()> {
-        let policy = policy(
-            r#"
+        let policy = policy(indoc! {r#"
             [[tool.cargo.forbid]]
             root = "query-service"
             crates = ["ort"]
@@ -520,8 +520,7 @@ mod tests {
             root = "desktop-app"
             crates = ["ort"]
             reason = "inference runs in a separate process"
-            "#,
-        )?;
+        "#})?;
         let [selected, unselected] = policy.forbid.as_slice() else {
             eyre::bail!("expected two forbid rules, found {}", policy.forbid.len());
         };

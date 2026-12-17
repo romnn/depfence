@@ -8,7 +8,7 @@ repository.workspace = true
 authors.workspace = true
 keywords.workspace = true
 categories.workspace = true
-readme = "../../README.md"
+readme.workspace = true
 
 [lints]
 workspace = true
@@ -28,6 +28,9 @@ guppy.workspace = true
 # Policy file parsing
 serde.workspace = true
 toml.workspace = true
+
+[target.'cfg(target_env = "musl")'.dependencies]
+mimalloc.workspace = true
 
 [dev-dependencies]
 googletest.workspace = true

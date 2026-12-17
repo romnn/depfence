@@ -1,4 +1,23 @@
-# depfence
+<h1 align="center">depfence</h1>
+
+<p align="center">
+    <a href="https://github.com/romnn/depfence/actions/workflows/build.yaml"
+        ><img
+            alt="build status"
+            src="https://img.shields.io/github/actions/workflow/status/romnn/depfence/build.yaml?branch=main&label=build"
+    /></a>
+    <a href="https://github.com/romnn/depfence/actions/workflows/test.yaml"
+        ><img
+            alt="test status"
+            src="https://img.shields.io/github/actions/workflow/status/romnn/depfence/test.yaml?branch=main&label=test"
+    /></a>
+    <a href="https://deps.rs/repo/github/romnn/depfence"
+        ><img alt="dependency status" src="https://deps.rs/repo/github/romnn/depfence/status.svg"
+    /></a>
+    <a href="https://crates.io/crates/depfence"
+        ><img alt="crates.io" src="https://img.shields.io/crates/v/depfence"
+    /></a>
+</p>
 
 depfence checks dependency-graph rules against the resolved package graph.
 It runs in CI next to linters and fails when a package can reach a dependency it must not reach,
@@ -9,11 +28,16 @@ Cargo workspaces are supported today.
 
 ## Install
 
+Pick one:
+
 ```bash
+# With Homebrew
 brew install --cask romnn/tap/depfence
 
-# Or with Cargo
+# With cargo-binstall
 cargo binstall depfence
+
+# From source, which compiles it and takes a few minutes
 cargo install --locked depfence
 ```
 
