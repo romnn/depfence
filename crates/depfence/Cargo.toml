@@ -29,6 +29,9 @@ guppy.workspace = true
 serde.workspace = true
 toml.workspace = true
 
+[target.'cfg(target_env = "musl")'.dependencies]
+mimalloc.workspace = true
+
 [dev-dependencies]
 googletest.workspace = true
 indoc.workspace = true
