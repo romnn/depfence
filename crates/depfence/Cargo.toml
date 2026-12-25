@@ -10,6 +10,14 @@ keywords.workspace = true
 categories.workspace = true
 readme.workspace = true
 
+# Where `cargo binstall` finds the archives that `.goreleaser.yaml` names after Go's platforms.
+# binstall also tries `amd64` and `arm64` for the architecture.
+[package.metadata.binstall]
+pkg-url = "{ repo }/releases/download/v{ version }/{ name }_{ version }_{ target-family }_{ target-arch }{ archive-suffix }"
+
+[package.metadata.binstall.overrides.'cfg(windows)']
+pkg-fmt = "zip"
+
 [lints]
 workspace = true
 
