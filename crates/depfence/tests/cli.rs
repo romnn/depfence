@@ -8,8 +8,8 @@ use googletest::prelude::*;
 use indoc::{formatdoc, indoc};
 use tempfile::TempDir;
 
-/// Writes a workspace where `app` depends on `client`, which depends on `runtime`, with `policy`
-/// as its `depfence.toml`.
+/// Writes a workspace where `app` depends on `client`, which depends on `runtime`, with its
+/// lockfile and `policy` as its `depfence.toml`.
 fn workspace(policy: &str) -> eyre::Result<TempDir> {
     let dir = tempfile::tempdir()?;
     let root = dir.path();
@@ -43,6 +43,11 @@ fn workspace(policy: &str) -> eyre::Result<TempDir> {
         std::fs::write(member.join("src").join("lib.rs"), "")?;
     }
     std::fs::write(root.join("depfence.toml"), policy)?;
+    let locked = Command::new(env!("CARGO"))
+        .args(["generate-lockfile", "--offline"])
+        .current_dir(root)
+        .status()?;
+    assert_that!(locked.success(), eq(true));
     Ok(dir)
 }
 
@@ -68,6 +73,10 @@ fn stdout(output: &Output) -> String {
     String::from_utf8_lossy(&output.stdout).into_owned()
 }
 
+fn stderr(output: &Output) -> String {
+    String::from_utf8_lossy(&output.stderr).into_owned()
+}
+
 /// A forbidden transitive path fails the check and is printed edge by edge.
 #[test]
 fn a_forbidden_path_fails_with_the_path() -> eyre::Result<()> {
@@ -87,8 +96,11 @@ fn a_forbidden_path_fails_with_the_path() -> eyre::Result<()> {
             contains_substring("violation: `app` can reach `runtime`"),
             contains_substring("└─ client"),
             contains_substring("why: the app stays free of the runtime"),
+            ends_with("failed 1 dependency policy violations, 0 stale policy entries\n"),
         )
     );
+    // A violation is a result, not an error in depfence.
+    assert_that!(stderr(&output), eq(""));
     Ok(())
 }
 
@@ -121,6 +133,11 @@ fn stale_entries_fail_only_under_strict() -> eyre::Result<()> {
     // Strict mode turns the stale entry into a failure.
     let strict = check(&workspace, &["--strict"])?;
     assert_that!(strict.status.success(), eq(false));
+    assert_that!(
+        stdout(&strict),
+        ends_with("failed 1 stale policy entries (--strict)\n")
+    );
+    assert_that!(stderr(&strict), eq(""));
     Ok(())
 }
 
@@ -137,8 +154,12 @@ fn an_unknown_rule_kind_is_an_error() -> eyre::Result<()> {
 
     assert_that!(output.status.success(), eq(false));
     assert_that!(
-        String::from_utf8_lossy(&output.stderr).into_owned(),
-        contains_substring("failed to parse policy file")
+        stderr(&output),
+        all!(
+            contains_substring("failed to parse policy file"),
+            // `NO_COLOR` applies to error reports too.
+            not(contains_substring("\u{1b}")),
+        )
     );
     Ok(())
 }
@@ -179,5 +200,28 @@ fn a_star_before_the_end_of_a_pattern_is_an_error() -> eyre::Result<()> {
         String::from_utf8_lossy(&output.stderr).into_owned(),
         contains_substring("`*time*`")
     );
+    Ok(())
+}
+
+/// A lockfile that no longer matches the manifests is an error, and the check leaves it alone.
+#[test]
+fn an_outdated_lockfile_is_an_error() -> eyre::Result<()> {
+    let workspace = workspace(indoc! {r#"
+        [[tool.cargo.forbid]]
+        root = "runtime"
+        crates = ["app"]
+        reason = "the runtime knows nothing of the app"
+    "#})?;
+    let lockfile = workspace.path().join("Cargo.lock");
+    let committed = std::fs::read_to_string(&lockfile)?;
+    let manifest = workspace.path().join("app").join("Cargo.toml");
+    let edited = std::fs::read_to_string(&manifest)? + "runtime = { path = \"../runtime\" }\n";
+    std::fs::write(&manifest, edited)?;
+
+    let output = check(&workspace, &[])?;
+
+    assert_that!(output.status.success(), eq(false));
+    assert_that!(stderr(&output), contains_substring("--locked"));
+    assert_that!(std::fs::read_to_string(&lockfile)?, eq(&committed));
     Ok(())
 }

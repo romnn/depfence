@@ -48,7 +48,7 @@ impl Policy {
 ///
 /// # Errors
 ///
-/// Fails when `cargo metadata` fails, when a rule names an unknown root package or an unknown
+/// Fails when `cargo metadata` fails, as it does without an up-to-date lockfile, when a rule names an unknown root package or an unknown
 /// feature of a root, or when two `restrict` rules share a pattern.
 pub(crate) fn check(policy: &Policy, manifest_path: &Path) -> eyre::Result<Vec<Finding>> {
     let manifest_path = std::path::absolute(manifest_path)
@@ -57,6 +57,9 @@ pub(crate) fn check(policy: &Policy, manifest_path: &Path) -> eyre::Result<Vec<F
     // dependencies cannot hide from the policy.
     let mut command = guppy::MetadataCommand::new();
     command.manifest_path(&manifest_path);
+    // The policy judges the graph the project committed, so a missing or outdated lockfile is an
+    // error rather than something to write.
+    command.other_options(["--locked"]);
     // Cargo reads `.cargo/config.toml` from its working directory and that directory's ancestors,
     // so it runs in the workspace's directory, wherever depfence was started.
     if let Some(workspace_dir) = manifest_path.parent() {

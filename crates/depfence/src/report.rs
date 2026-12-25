@@ -1,6 +1,5 @@
 //! Findings and how they are printed.
 
-use color_eyre::eyre;
 use owo_colors::OwoColorize as _;
 
 #[derive(Debug, PartialEq, Eq)]
@@ -21,17 +20,18 @@ pub(crate) struct Finding {
     pub(crate) reason: String,
 }
 
-/// Prints every finding and fails when one is a violation, or drift under `strict`.
+/// Prints every finding and a summary, and returns whether the check passes: no finding is a
+/// violation, nor drift under `strict`.
 ///
 /// Output goes through `anstream`, which by default drops the colors when stdout is not a terminal
 /// or `NO_COLOR` is set.
-pub(crate) fn print(findings: &[Finding], rules: usize, strict: bool) -> eyre::Result<()> {
+pub(crate) fn print(findings: &[Finding], rules: usize, strict: bool) -> bool {
     if findings.is_empty() {
         anstream::println!(
             "{} {rules} dependency policy rules hold",
             "ok".green().bold()
         );
-        return Ok(());
+        return true;
     }
 
     for finding in findings {
@@ -50,14 +50,22 @@ pub(crate) fn print(findings: &[Finding], rules: usize, strict: bool) -> eyre::R
         .count();
     let drift = findings.len() - violations;
     if violations > 0 {
-        eyre::bail!("{violations} dependency policy violations, {drift} stale policy entries");
+        anstream::println!(
+            "{} {violations} dependency policy violations, {drift} stale policy entries",
+            "failed".red().bold()
+        );
+        return false;
     }
     if strict {
-        eyre::bail!("{drift} stale policy entries (--strict)");
+        anstream::println!(
+            "{} {drift} stale policy entries (--strict)",
+            "failed".red().bold()
+        );
+        return false;
     }
     anstream::println!(
         "{} {rules} rules hold, but {drift} policy entries are stale",
         "ok".green().bold()
     );
-    Ok(())
+    true
 }

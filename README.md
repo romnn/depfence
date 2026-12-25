@@ -64,6 +64,9 @@ names.
 Cargo runs in that workspace's directory, so its `.cargo/config.toml` applies wherever depfence is
 started.
 
+depfence reads the project and never changes it: `Cargo.lock` must exist and match the manifests,
+and the check fails when it does not.
+
 The exit code is non-zero when a rule is violated.
 Entries that no longer match the graph, such as an allowance no crate uses or a forbidden crate that
 is not in the graph, are reported as stale.
