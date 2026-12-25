@@ -70,7 +70,8 @@ is not in the graph, are reported as stale.
 They fail the check only with `--strict`.
 A glob that matches no crate is not stale, because it can guard against crates that do not exist
 yet, and neither are the `only` entries of a `restrict` rule whose glob matches nothing.
-Unknown tables and keys are errors, so a misspelled rule cannot silently check nothing.
+Unknown tables and keys are errors, and so is a `*` anywhere but at the end of a pattern, so a
+misspelled rule cannot silently check nothing.
 
 ## Policy file
 

@@ -8,7 +8,7 @@ use guppy::graph::{PackageGraph, PackageMetadata};
 use owo_colors::OwoColorize as _;
 use serde::Deserialize;
 
-use crate::pattern;
+use crate::pattern::{self, Pattern};
 use crate::report::{Finding, Severity};
 
 /// Allows only the crates in `only` to depend directly on `crate`.
@@ -18,9 +18,9 @@ use crate::report::{Finding, Severity};
 #[serde(rename_all = "kebab-case", deny_unknown_fields)]
 pub(super) struct Rule {
     #[serde(rename = "crate")]
-    crate_pattern: String,
+    crate_pattern: Pattern,
     #[serde(default)]
-    only: Vec<String>,
+    only: Vec<Pattern>,
     /// Lets any crate use the guarded crate as a dev-dependency.
     ///
     /// `only` then governs normal and build dependencies alone, which is how a test harness stays
@@ -85,7 +85,7 @@ pub(super) fn check(
     // silently govern nothing.
     let mut patterns = HashSet::new();
     for rule in rules {
-        if !patterns.insert(rule.crate_pattern.as_str()) {
+        if !patterns.insert(&rule.crate_pattern) {
             eyre::bail!(
                 "policy restricts `{}` in more than one rule",
                 rule.crate_pattern
@@ -147,15 +147,14 @@ pub(super) fn check(
         // An `only` entry unused across the complete governed family grants permission nobody
         // needs.
         // Report it as drift, like cargo-deny's `unused-wrapper` check.
-        let stale: Vec<&str> = rule
+        let stale: Vec<&Pattern> = rule
             .only
             .iter()
             .filter(|pattern| {
                 !dependents
                     .iter()
-                    .any(|dependent| pattern::matches(dependent, pattern))
+                    .any(|dependent| pattern.matches(dependent))
             })
-            .map(String::as_str)
             .collect();
         if !stale.is_empty() {
             findings.push(Finding {
@@ -182,7 +181,8 @@ pub(super) fn check(
             .iter()
             .enumerate()
             .filter(|(rule_index, rule)| {
-                !rule.crate_pattern.ends_with('*') && !dependents_by_rule.contains_key(rule_index)
+                matches!(rule.crate_pattern, Pattern::Exact(_))
+                    && !dependents_by_rule.contains_key(rule_index)
             })
             .map(|(_rule_index, rule)| rule)
             .map(|rule| Finding {
@@ -206,15 +206,12 @@ fn governing_rule<'rules>(rules: &'rules [Rule], name: &str) -> Option<(usize, &
     rules
         .iter()
         .enumerate()
-        .filter(|(_index, rule)| pattern::matches(name, &rule.crate_pattern))
-        .max_by_key(|(_index, rule)| {
-            if rule.crate_pattern.ends_with('*') {
-                // Among globs the longest prefix is the most specific.
-                rule.crate_pattern.len()
-            } else {
-                // An exact pattern outranks every glob.
-                usize::MAX
-            }
+        .filter(|(_index, rule)| rule.crate_pattern.matches(name))
+        .max_by_key(|(_index, rule)| match &rule.crate_pattern {
+            // Among globs the longest prefix is the most specific.
+            Pattern::Prefix(prefix) => prefix.len(),
+            // An exact pattern outranks every glob.
+            Pattern::Exact(_) => usize::MAX,
         })
 }
 
@@ -228,12 +225,13 @@ mod tests {
 
     use super::{Dependents, Rule, check, governing_rule};
     use crate::cargo::fixture::{dep, graph, policy};
+    use crate::pattern::pattern;
     use crate::report::Severity;
 
     fn rule(crate_pattern: &str, only: &[&str]) -> Rule {
         Rule {
-            crate_pattern: crate_pattern.to_owned(),
-            only: only.iter().map(|name| (*name).to_owned()).collect(),
+            crate_pattern: pattern(crate_pattern),
+            only: only.iter().copied().map(pattern).collect(),
             any_dev_dependent: false,
             dependents: Dependents::Workspace,
             reason: "test".to_owned(),
@@ -270,7 +268,7 @@ mod tests {
             eyre::bail!("no rule governs `tree-sitter-yaml`");
         };
         assert_that!(rule_index, eq(1));
-        assert_that!(governing.crate_pattern.as_str(), eq("tree-sitter-yaml"));
+        assert_that!(governing.crate_pattern, eq(&pattern("tree-sitter-yaml")));
         assert_that!(governing.only, len(eq(1)));
         Ok(())
     }
@@ -286,7 +284,7 @@ mod tests {
             eyre::bail!("no rule governs `tree-sitter-python`");
         };
         assert_that!(rule_index, eq(0));
-        assert_that!(governing.crate_pattern.as_str(), eq("tree-sitter-*"));
+        assert_that!(governing.crate_pattern, eq(&pattern("tree-sitter-*")));
         Ok(())
     }
 

@@ -162,3 +162,22 @@ fn cargo_runs_in_the_workspace_directory() -> eyre::Result<()> {
     assert_that!(output.status.success(), eq(true));
     Ok(())
 }
+
+/// A pattern that could never match is an error that names it, not a rule that holds.
+#[test]
+fn a_star_before_the_end_of_a_pattern_is_an_error() -> eyre::Result<()> {
+    let workspace = workspace(indoc! {r#"
+        [[tool.cargo.forbid]]
+        root = "app"
+        crates = ["*time*"]
+        reason = "misspelled"
+    "#})?;
+    let output = check(&workspace, &["--strict"])?;
+
+    assert_that!(output.status.success(), eq(false));
+    assert_that!(
+        String::from_utf8_lossy(&output.stderr).into_owned(),
+        contains_substring("`*time*`")
+    );
+    Ok(())
+}
