@@ -12,6 +12,10 @@
   `cfg(any())`, which only pins a version in the lockfile, counted as reachable, so `forbid` reported
   `syn` for every crate that uses `serde` or `rand`.
 
+- **A `deny-feature` violation names every package that turns the feature on.** The list was empty
+  when the feature came in through `default`, a feature of the package itself or a proc-macro
+  member.
+
 ## v0.0.2
 
 - **First release.** `depfence check` enforces `forbid`, `restrict` and `deny-feature` rules on

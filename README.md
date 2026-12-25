@@ -212,8 +212,9 @@ The check simulates `cargo test --workspace --all-features` with Guppy's model o
 resolver 2, which keeps the features of build dependencies apart from the target's.
 A workspace on resolver 1 unifies them, so there a build dependency that asks for the feature does
 enable it for target code, and depfence does not report it.
-A violation lists the packages whose dependency requests the feature and prints a `cargo tree`
-query that shows the enabling edges.
+A violation lists the packages whose dependency turns the feature on, be it by name, through a
+default feature or from a feature of their own, and prints a `cargo tree` query that shows the
+enabling edges.
 A feature no package declares, a `build-tools` entry that is not a member, and an exemption whose
 target build does not enable the feature are reported as stale.
 

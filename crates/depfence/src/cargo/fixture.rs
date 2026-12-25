@@ -15,6 +15,7 @@ pub(super) struct Dep {
     pub(super) name: &'static str,
     pub(super) kind: Option<&'static str>,
     pub(super) optional: bool,
+    pub(super) default_features: bool,
     pub(super) features: &'static [&'static str],
     /// The condition of the `[target.<condition>]` table that declares the dependency.
     pub(super) target: Option<&'static str>,
@@ -25,6 +26,7 @@ pub(super) struct Member<'fixture> {
     pub(super) name: &'fixture str,
     pub(super) deps: &'fixture [Dep],
     pub(super) features: Value,
+    pub(super) proc_macro: bool,
 }
 
 pub(super) fn member<'fixture>(name: &'fixture str, deps: &'fixture [Dep]) -> Member<'fixture> {
@@ -32,6 +34,7 @@ pub(super) fn member<'fixture>(name: &'fixture str, deps: &'fixture [Dep]) -> Me
         name,
         deps,
         features: json!({}),
+        proc_macro: false,
     }
 }
 
@@ -40,6 +43,7 @@ pub(super) fn dep(name: &'static str, kind: Option<&'static str>) -> Dep {
         name,
         kind,
         optional: false,
+        default_features: true,
         features: &[],
         target: None,
     }
@@ -72,8 +76,8 @@ fn dep_id(name: &str) -> String {
     }
 }
 
-/// Spells one `cargo metadata` package entry with a library target, and a build script when
-/// `build_script` is set.
+/// Spells one `cargo metadata` package entry with a library target of the given kind, and a build
+/// script when a build dependency needs one.
 fn package(
     id: &str,
     name: &str,
@@ -81,14 +85,18 @@ fn package(
     root: &str,
     deps: &Value,
     features: &Value,
-    build_script: bool,
+    library: &str,
 ) -> Value {
     let mut targets = vec![
-        json!({"kind": ["lib"], "crate_types": ["lib"], "name": name,
+        json!({"kind": [library], "crate_types": [library], "name": name,
         "src_path": format!("{root}/src/lib.rs"), "edition": "2021",
         "doc": true, "doctest": true, "test": true}),
     ];
-    if build_script {
+    // Cargo builds a package's build dependencies only for its build script.
+    if deps
+        .as_array()
+        .is_some_and(|deps| deps.iter().any(|dep| dep["kind"] == "build"))
+    {
         targets.push(json!({"kind": ["custom-build"], "crate_types": ["bin"],
             "name": "build-script-build", "src_path": format!("{root}/build.rs"),
             "edition": "2021", "doc": false, "doctest": false, "test": false}));
@@ -106,7 +114,7 @@ fn package(
 }
 
 /// Builds the graph `cargo metadata` reports for path-only workspace members without features
-/// over a registry `serde_json` that declares `arbitrary_precision`.
+/// over a registry `serde_json` that declares `arbitrary_precision` and a default `std`.
 ///
 /// A member with a build dependency gets a build script, as Cargo requires.
 pub(super) fn graph(members: &[(&str, &[Dep])]) -> eyre::Result<PackageGraph> {
@@ -118,7 +126,7 @@ pub(super) fn graph(members: &[(&str, &[Dep])]) -> eyre::Result<PackageGraph> {
 }
 
 /// Builds the graph `cargo metadata --all-features` reports for path-only workspace members over
-/// a registry `serde_json` that declares `arbitrary_precision`.
+/// a registry `serde_json` that declares `arbitrary_precision` and a default `std`.
 pub(super) fn graph_with_features(members: &[Member<'_>]) -> eyre::Result<PackageGraph> {
     let mut packages = vec![package(
         SERDE_JSON,
@@ -126,14 +134,15 @@ pub(super) fn graph_with_features(members: &[Member<'_>]) -> eyre::Result<Packag
         &json!(REGISTRY),
         "/registry/serde_json-1.0.0",
         &json!([]),
-        &json!({"arbitrary_precision": []}),
-        false,
+        &json!({"arbitrary_precision": [], "default": ["std"], "std": []}),
+        "lib",
     )];
     let mut nodes = vec![json!({"id": SERDE_JSON, "dependencies": [], "deps": []})];
     for Member {
         name,
         deps,
         features,
+        proc_macro,
     } in members
     {
         let declared: Vec<Value> = deps
@@ -142,7 +151,7 @@ pub(super) fn graph_with_features(members: &[Member<'_>]) -> eyre::Result<Packag
                 let registry = dep.name == "serde_json";
                 json!({
                     "name": dep.name, "req": "*", "kind": dep.kind, "rename": null,
-                    "optional": dep.optional, "uses_default_features": true,
+                    "optional": dep.optional, "uses_default_features": dep.default_features,
                     "features": dep.features, "target": dep.target, "registry": null,
                     "source": if registry { json!(REGISTRY) } else { Value::Null },
                     "path": if registry { Value::Null } else { json!(format!("/ws/{}", dep.name)) },
@@ -165,8 +174,7 @@ pub(super) fn graph_with_features(members: &[Member<'_>]) -> eyre::Result<Packag
             &format!("/ws/{name}"),
             &json!(declared),
             features,
-            // Cargo builds a package's build dependencies only for its build script.
-            deps.iter().any(|dep| dep.kind == Some("build")),
+            if *proc_macro { "proc-macro" } else { "lib" },
         ));
         nodes.push(json!({"id": member_id(name), "dependencies": ids, "deps": resolved}));
     }
