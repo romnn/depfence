@@ -16,6 +16,8 @@ pub(super) struct Dep {
     pub(super) kind: Option<&'static str>,
     pub(super) optional: bool,
     pub(super) features: &'static [&'static str],
+    /// The condition of the `[target.<condition>]` table that declares the dependency.
+    pub(super) target: Option<&'static str>,
 }
 
 /// One fixture workspace member, with the `[features]` table its manifest declares.
@@ -39,6 +41,7 @@ pub(super) fn dep(name: &'static str, kind: Option<&'static str>) -> Dep {
         kind,
         optional: false,
         features: &[],
+        target: None,
     }
 }
 
@@ -140,7 +143,7 @@ pub(super) fn graph_with_features(members: &[Member<'_>]) -> eyre::Result<Packag
                 json!({
                     "name": dep.name, "req": "*", "kind": dep.kind, "rename": null,
                     "optional": dep.optional, "uses_default_features": true,
-                    "features": dep.features, "target": null, "registry": null,
+                    "features": dep.features, "target": dep.target, "registry": null,
                     "source": if registry { json!(REGISTRY) } else { Value::Null },
                     "path": if registry { Value::Null } else { json!(format!("/ws/{}", dep.name)) },
                 })
@@ -151,7 +154,7 @@ pub(super) fn graph_with_features(members: &[Member<'_>]) -> eyre::Result<Packag
             .iter()
             .map(|dep| {
                 json!({"name": dep.name.replace('-', "_"), "pkg": dep_id(dep.name),
-                    "dep_kinds": [{"kind": dep.kind, "target": null}]})
+                    "dep_kinds": [{"kind": dep.kind, "target": dep.target}]})
             })
             .collect();
         let ids: Vec<String> = deps.iter().map(|dep| dep_id(dep.name)).collect();
@@ -178,5 +181,5 @@ pub(super) fn graph_with_features(members: &[Member<'_>]) -> eyre::Result<Packag
         "target_directory": "/ws/target", "version": 1, "workspace_root": "/ws",
         "metadata": null,
     });
-    Ok(PackageGraph::from_json(metadata.to_string())?)
+    super::package_graph(metadata)
 }

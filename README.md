@@ -225,6 +225,8 @@ enable.
 
 Cargo metadata also keeps target-specific dependency edges, so the rules cover every declared target
 rather than only the host running the check.
+A dependency under a condition no build meets, `cfg(any())` or `cfg(false)`, is ignored: crates use
+one to tie another crate's version to their own, and Cargo never compiles it.
 Every rule judges all platforms at once, so a reported path can join edges that no single build
 follows, such as a `cfg(unix)` edge and a `cfg(windows)` edge.
 `forbid` also joins host and target edges, while `deny-feature` keeps the features of build scripts

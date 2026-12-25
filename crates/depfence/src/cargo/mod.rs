@@ -22,6 +22,7 @@ use color_eyre::eyre::{self, WrapErr as _};
 use guppy::PackageId;
 use guppy::graph::PackageGraph;
 use serde::Deserialize;
+use serde_json::Value;
 
 use crate::report::Finding;
 
@@ -62,7 +63,9 @@ pub(crate) fn check(policy: &Policy, manifest_path: &Path) -> eyre::Result<Vec<F
         command.current_dir(workspace_dir);
     }
     let graph = command
-        .build_graph()
+        .exec()
+        .map_err(eyre::Report::from)
+        .and_then(|metadata| package_graph(serde_json::to_value(metadata)?))
         .wrap_err_with(|| format!("failed to resolve {}", manifest_path.display()))?;
 
     let hakari = hakari_package(&graph);
@@ -75,6 +78,40 @@ pub(crate) fn check(policy: &Policy, manifest_path: &Path) -> eyre::Result<Vec<F
         findings.extend(deny_feature::check(&graph, rule)?);
     }
     Ok(findings)
+}
+
+/// Builds the package graph from the JSON `cargo metadata` prints, without the edges declared under
+/// a condition no build meets.
+///
+/// Crates tie the version of another crate to their own with a dependency under `cfg(any())`, which
+/// puts it in the lockfile and compiles it nowhere.
+/// Guppy treats every declared condition as one some platform meets, so the rules would follow
+/// such an edge.
+/// Conditions that depend on the target or on a custom `--cfg` stay.
+///
+/// Only the resolved edges go, not the declarations, because a feature may name an optional
+/// dependency declared that way and Guppy rejects a feature that names an undeclared one.
+fn package_graph(mut metadata: Value) -> eyre::Result<PackageGraph> {
+    let nodes = metadata
+        .pointer_mut("/resolve/nodes")
+        .and_then(Value::as_array_mut);
+    for node in nodes.into_iter().flatten() {
+        if let Some(Value::Array(deps)) = node.get_mut("deps") {
+            deps.retain_mut(|dep| match dep.get_mut("dep_kinds") {
+                Some(Value::Array(kinds)) => {
+                    kinds.retain(|kind| {
+                        !matches!(
+                            kind.get("target").and_then(Value::as_str),
+                            Some("cfg(any())" | "cfg(false)")
+                        )
+                    });
+                    !kinds.is_empty()
+                }
+                _ => true,
+            });
+        }
+    }
+    Ok(PackageGraph::from_json(metadata.to_string())?)
 }
 
 /// The workspace member `cargo hakari` generates for this workspace, if it has one.
