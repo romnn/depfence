@@ -253,7 +253,7 @@ mod tests {
 
     use super::{Rule, check};
     use crate::cargo::fixture::{
-        Member, dep, graph, graph_with_features, member, optional_dep, policy,
+        Dep, Member, dep, graph, graph_with_features, member, optional_dep, policy,
     };
     use crate::cargo::workspace_member;
     use crate::report::Severity;
@@ -331,6 +331,55 @@ mod tests {
                     eq("app -> client -> runtime"),
                     eq("app -> tool -> codegen"),
                 ],
+                "selects features: {}",
+                rule.selects_features()
+            );
+        }
+        Ok(())
+    }
+
+    /// A dependency under a condition no build meets is no edge, with or without a feature
+    /// selection, while one under a condition some build can meet is.
+    #[test]
+    fn forbid_ignores_conditions_no_build_meets() -> eyre::Result<()> {
+        let under = |name, target| Dep {
+            target: Some(target),
+            ..dep(name, None)
+        };
+        let graph = graph_with_features(&[
+            Member {
+                // Crates such as `hashbrown` name an optional dependency they only pin.
+                features: json!({"serde": ["dep:optional-pin"]}),
+                ..member(
+                    "app",
+                    &[
+                        Dep {
+                            optional: true,
+                            ..under("optional-pin", "cfg(any())")
+                        },
+                        under("pinned", "cfg(any())"),
+                        under("disabled", "cfg(false)"),
+                        under("loom", "cfg(loom)"),
+                        under("winapi", "cfg(windows)"),
+                    ],
+                )
+            },
+            member("optional-pin", &[]),
+            member("pinned", &[]),
+            member("disabled", &[]),
+            member("loom", &[]),
+            member("winapi", &[]),
+        ])?;
+        let all_features = forbid(&["*"]);
+        let selected_features = Rule {
+            default_features: Some(false),
+            ..forbid(&["*"])
+        };
+
+        for rule in [all_features, selected_features] {
+            assert_that!(
+                violation_paths(&graph, &rule, None)?,
+                unordered_elements_are![eq("app -> loom"), eq("app -> winapi")],
                 "selects features: {}",
                 rule.selects_features()
             );

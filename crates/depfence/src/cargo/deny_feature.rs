@@ -198,7 +198,7 @@ mod tests {
     use indoc::indoc;
 
     use super::{Rule, check};
-    use crate::cargo::fixture::{Dep, graph, policy};
+    use crate::cargo::fixture::{Dep, dep, graph, policy};
     use crate::report::Severity;
 
     fn deny(feature: &str, build_tools: &[&str]) -> Rule {
@@ -225,10 +225,8 @@ mod tests {
             let graph = graph(&[(
                 "app",
                 &[Dep {
-                    name: "serde_json",
-                    kind,
-                    optional: false,
                     features: &["arbitrary_precision"],
+                    ..dep("serde_json", kind)
                 }],
             )])?;
             assert_that!(
@@ -247,28 +245,13 @@ mod tests {
         let graph = graph(&[
             (
                 "app",
-                &[
-                    Dep {
-                        name: "serde_json",
-                        kind: None,
-                        optional: false,
-                        features: &[],
-                    },
-                    Dep {
-                        name: "tool",
-                        kind: Some("build"),
-                        optional: false,
-                        features: &[],
-                    },
-                ],
+                &[dep("serde_json", None), dep("tool", Some("build"))],
             ),
             (
                 "tool",
                 &[Dep {
-                    name: "serde_json",
-                    kind: None,
-                    optional: false,
                     features: &["arbitrary_precision"],
+                    ..dep("serde_json", None)
                 }],
             ),
         ])?;
@@ -285,18 +268,34 @@ mod tests {
         Ok(())
     }
 
+    /// A request under a condition no build meets enables nothing, while one under a condition some
+    /// build can meet does.
+    #[test]
+    fn requests_under_conditions_no_build_meets_are_ignored() -> eyre::Result<()> {
+        let requested_under = |target| {
+            let graph = graph(&[(
+                "app",
+                &[
+                    dep("serde_json", None),
+                    Dep {
+                        features: &["arbitrary_precision"],
+                        target: Some(target),
+                        ..dep("serde_json", None)
+                    },
+                ],
+            )])?;
+            findings(&graph, &deny("arbitrary_precision", &[]))
+        };
+
+        assert_that!(requested_under("cfg(any())")?, is_empty());
+        assert_that!(requested_under("cfg(windows)")?, len(eq(1)));
+        Ok(())
+    }
+
     /// Exemptions that grant nothing and features nobody declares are reported as drift.
     #[test]
     fn unused_exemptions_and_unknown_features_are_drift() -> eyre::Result<()> {
-        let graph = graph(&[(
-            "app",
-            &[Dep {
-                name: "serde_json",
-                kind: None,
-                optional: false,
-                features: &[],
-            }],
-        )])?;
+        let graph = graph(&[("app", &[dep("serde_json", None)])])?;
         // `app` is a member whose build never enables the feature, and `gone` is no member.
         assert_that!(
             findings(&graph, &deny("arbitrary_precision", &["app", "gone"]))?,
