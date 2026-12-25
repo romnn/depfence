@@ -21,6 +21,7 @@ archives:
   - id: *bin
     ids: [*bin]
     formats: ["tar.gz"]
+    # `[package.metadata.binstall]` in crates/depfence/Cargo.toml spells the same names.
     name_template: "{{ .Binary }}_{{ .Version }}_{{ .Os }}_{{ .Arch }}"
     files: [LICENSE]
     format_overrides:
