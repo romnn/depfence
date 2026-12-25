@@ -9,6 +9,7 @@ mod policy;
 mod report;
 
 use std::path::PathBuf;
+use std::process::ExitCode;
 
 use clap::Parser;
 use color_eyre::eyre;
@@ -50,7 +51,21 @@ struct CheckArgs {
     strict: bool,
 }
 
-fn main() -> eyre::Result<()> {
+fn main() -> ExitCode {
+    // Violated rules are a result; only a check that could not run ends in an error report.
+    match run() {
+        Ok(true) => ExitCode::SUCCESS,
+        Ok(false) => ExitCode::FAILURE,
+        Err(report) => {
+            // `anstream` drops the report's colors when stderr is not a terminal or `NO_COLOR` is
+            // set, unlike returning it from `main`.
+            anstream::eprintln!("Error: {report:?}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+fn run() -> eyre::Result<bool> {
     color_eyre::install()?;
     let Args {
         command: Command::Check(args),
@@ -58,7 +73,8 @@ fn main() -> eyre::Result<()> {
     check(&args)
 }
 
-fn check(args: &CheckArgs) -> eyre::Result<()> {
+/// Checks the policy, prints the findings, and returns whether the check passes.
+fn check(args: &CheckArgs) -> eyre::Result<bool> {
     let policy = Policy::load(&args.policy)?;
 
     let mut findings = Vec::new();
@@ -70,5 +86,5 @@ fn check(args: &CheckArgs) -> eyre::Result<()> {
         findings.extend(cargo::check(cargo, &manifest_path)?);
     }
 
-    report::print(&findings, policy.rule_count(), args.strict)
+    Ok(report::print(&findings, policy.rule_count(), args.strict))
 }
