@@ -10,7 +10,7 @@ use guppy::graph::{DependencyDirection, PackageGraph, PackageLink, PackageMetada
 use owo_colors::OwoColorize as _;
 use serde::Deserialize;
 
-use crate::pattern;
+use crate::pattern::{self, Pattern};
 use crate::report::{Finding, Severity};
 
 /// Prevents `root` from reaching any crate named in `crates`.
@@ -22,8 +22,8 @@ use crate::report::{Finding, Severity};
 #[derive(Deserialize)]
 #[serde(rename_all = "kebab-case", deny_unknown_fields)]
 pub(super) struct Rule {
-    root: String,
-    crates: Vec<String>,
+    root: Pattern,
+    crates: Vec<Pattern>,
     /// Features of the root to enable, which every matching root must declare.
     features: Option<Vec<String>>,
     /// Whether the root's `default` feature is enabled, which is `true` unless set, as in Cargo.
@@ -56,13 +56,15 @@ pub(super) fn check(
 ) -> eyre::Result<Vec<Finding>> {
     let roots: Vec<PackageMetadata<'_>> = graph
         .packages()
-        .filter(|package| pattern::matches(package.name(), &rule.root))
+        .filter(|package| rule.root.matches(package.name()))
         // The workspace-hack depends on every third-party crate without using any, so a root glob
         // that matches its name does not select it.
         .filter(|package| Some(package.id()) != hakari)
         .collect();
-    if roots.is_empty() && !rule.root.ends_with('*') {
-        eyre::bail!("policy names unknown root package `{}`", rule.root);
+    if let Pattern::Exact(root) = &rule.root
+        && roots.is_empty()
+    {
+        eyre::bail!("policy names unknown root package `{root}`");
     }
 
     // An unknown forbidden crate would make this entry assert nothing, so report it as drift.
@@ -72,7 +74,11 @@ pub(super) fn check(
     let mut findings: Vec<Finding> = rule
         .crates
         .iter()
-        .filter(|name| !name.ends_with('*') && package_by_name(graph, name).is_none())
+        .filter_map(|pattern| match pattern {
+            Pattern::Exact(name) => Some(name),
+            Pattern::Prefix(_) => None,
+        })
+        .filter(|name| package_by_name(graph, name).is_none())
         .map(|name| Finding {
             severity: Severity::Drift,
             headline: format!(
@@ -256,13 +262,14 @@ mod tests {
         Dep, Member, dep, graph, graph_with_features, member, optional_dep, policy,
     };
     use crate::cargo::workspace_member;
+    use crate::pattern::pattern;
     use crate::report::Severity;
 
     /// Builds a rule that keeps `app` from reaching `crates` in the all-features graph.
     fn forbid(crates: &[&str]) -> Rule {
         Rule {
-            root: "app".to_owned(),
-            crates: crates.iter().map(|name| (*name).to_owned()).collect(),
+            root: pattern("app"),
+            crates: crates.iter().copied().map(pattern).collect(),
             features: None,
             default_features: None,
             reason: "test".to_owned(),
@@ -397,7 +404,7 @@ mod tests {
             ("unified", &[]),
         ])?;
         let rule = Rule {
-            root: "app-*".to_owned(),
+            root: pattern("app-*"),
             ..forbid(&["unified"])
         };
 

@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- **Breaking: a `*` anywhere but at the end of a pattern is an error.** Patterns such as `*-api` and
+  `*-api*` never matched a crate, so their rules passed without checking anything.
+
 - **`cargo binstall depfence` downloads the release archive.** It did not find the archives and
   compiled from source.
 
