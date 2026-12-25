@@ -1,14 +1,14 @@
 //! `deny-feature` rules, which reject a crate feature that a workspace build enables for target
 //! code.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashSet};
 use std::fmt::Write as _;
 
 use color_eyre::eyre;
 use guppy::PackageId;
-use guppy::graph::PackageGraph;
 use guppy::graph::cargo::{CargoOptions, CargoSet};
 use guppy::graph::feature::{FeatureId, StandardFeatures};
+use guppy::graph::{DependencyDirection, PackageGraph};
 use owo_colors::OwoColorize as _;
 use serde::Deserialize;
 
@@ -106,7 +106,7 @@ pub(super) fn check(graph: &PackageGraph, rule: &Rule) -> eyre::Result<Vec<Findi
                     rule.crate_name.cyan(),
                     rule.feature.yellow()
                 ),
-                detail: render_enablers(&build, feature.package_id(), rule)?,
+                detail: render_enablers(&build, *feature, rule)?,
                 reason: rule.reason.clone(),
             });
         }
@@ -150,25 +150,63 @@ fn target_build<'graph>(
     Ok(initials.into_cargo_set(&options)?)
 }
 
-/// Lists the packages whose target dependency on `package` requests the denied feature directly.
+/// Returns the packages whose dependency on the denied feature's package turns it on for target
+/// code, in the declaration itself, through a default feature, or from one of their own features.
 ///
-/// A `[features]` entry that forwards the feature leaves no such request, so the detail also prints
-/// the `cargo tree` query that shows every edge.
-fn render_enablers(build: &CargoSet<'_>, package: &PackageId, rule: &Rule) -> eyre::Result<String> {
-    let requests =
-        |req: guppy::graph::DependencyReq<'_>| req.features().any(|name| name == rule.feature);
-    let enablers: BTreeSet<&str> = build
-        .target_links()
-        .filter(|link| link.to().id() == package)
-        .filter(|link| {
-            // Cargo follows dev-dependencies of workspace members only.
-            requests(link.normal()) || (link.from().in_workspace() && requests(link.dev()))
-        })
-        .map(|link| link.from().name())
-        .collect();
-    let metadata = build.package_graph().metadata(package)?;
+/// The walk follows what the simulated build resolves for the target: normal dependencies, and
+/// dev-dependencies of the members built, but none into a proc macro.
+/// Inside one package it also follows features that enable a build dependency.
+/// It starts at every member built, proc macros included, because Cargo unifies the features their
+/// dependencies request with those of target code.
+fn enablers<'graph>(
+    build: &CargoSet<'graph>,
+    denied: FeatureId<'graph>,
+) -> eyre::Result<BTreeSet<&'graph str>> {
+    let features = build.feature_graph();
+    // The denied feature and those of its package that turn it on, as `default` often does.
+    let mut enabling = HashSet::new();
+    for name in build
+        .package_graph()
+        .metadata(denied.package_id())?
+        .named_features()
+    {
+        let feature = FeatureId::named(denied.package_id(), name);
+        if features.depends_on(feature, denied)? {
+            enabling.insert(feature);
+        }
+    }
+
+    // The names are collected during the walk, because only there does Guppy leave out a weak
+    // `dep?/feature` link whose dependency nothing activates.
+    let mut names = BTreeSet::new();
+    build
+        .initials()
+        .to_feature_query(DependencyDirection::Forward)
+        .resolve_with_fn(|context, link| {
+            let (from, to) = link.endpoints();
+            let same_package = from.package_id() == to.package_id();
+            let followed = (link.normal().is_present()
+                || (context.starts_from_initial(&link) && link.dev().is_present())
+                || (same_package && link.build().is_present()))
+                && !to.package().is_proc_macro();
+            if followed && !same_package && enabling.contains(&to.feature_id()) {
+                names.insert(from.package().name());
+            }
+            followed
+        });
+    Ok(names)
+}
+
+/// Lists the packages that enable the denied feature, and prints the `cargo tree` query that shows
+/// how each of them is reached.
+fn render_enablers<'graph>(
+    build: &CargoSet<'graph>,
+    denied: FeatureId<'graph>,
+    rule: &Rule,
+) -> eyre::Result<String> {
+    let metadata = build.package_graph().metadata(denied.package_id())?;
     let mut rendered = String::new();
-    for enabler in &enablers {
+    for enabler in enablers(build, denied)? {
         writeln!(rendered, "  {} {enabler}", "-".dimmed())?;
     }
     // The query mirrors the simulated build, and names the version so that it stays unambiguous
@@ -198,8 +236,9 @@ mod tests {
     use indoc::indoc;
 
     use super::{Rule, check};
-    use crate::cargo::fixture::{Dep, dep, graph, policy};
+    use crate::cargo::fixture::{Dep, Member, dep, graph, graph_with_features, member, policy};
     use crate::report::Severity;
+    use serde_json::json;
 
     fn deny(feature: &str, build_tools: &[&str]) -> Rule {
         Rule {
@@ -289,6 +328,79 @@ mod tests {
 
         assert_that!(requested_under("cfg(any())")?, is_empty());
         assert_that!(requested_under("cfg(windows)")?, len(eq(1)));
+        Ok(())
+    }
+
+    /// A violation names whoever turns the feature on, also through `default` or a feature of its
+    /// own, and nobody who leaves it off.
+    #[test]
+    fn a_violation_names_every_package_that_turns_the_feature_on() -> eyre::Result<()> {
+        let without_defaults = || Dep {
+            default_features: false,
+            ..dep("serde_json", None)
+        };
+        let graph = graph_with_features(&[
+            member("app", &[dep("serde_json", None)]),
+            Member {
+                features: json!({"std": ["serde_json/std"]}),
+                ..member("forwarding", &[without_defaults()])
+            },
+            member("lean", &[without_defaults()]),
+        ])?;
+
+        // `default` turns `std` on, and `forwarding` asks for `std` alone.
+        assert_that!(
+            findings(&graph, &deny("default", &[]))?,
+            elements_are![(
+                eq(&true),
+                all!(
+                    contains_substring(" app\n"),
+                    not(contains_substring(" forwarding\n")),
+                    not(contains_substring(" lean\n")),
+                )
+            )]
+        );
+        assert_that!(
+            findings(&graph, &deny("std", &[]))?,
+            elements_are![(
+                eq(&true),
+                all!(
+                    contains_substring(" app\n"),
+                    contains_substring(" forwarding\n"),
+                    not(contains_substring(" lean\n")),
+                )
+            )]
+        );
+        Ok(())
+    }
+
+    /// A workspace build unifies what a proc-macro member requests with the other members, so the
+    /// violation names it.
+    #[test]
+    fn a_violation_names_a_proc_macro_member() -> eyre::Result<()> {
+        let graph = graph_with_features(&[
+            member("app", &[dep("serde_json", None)]),
+            Member {
+                proc_macro: true,
+                ..member(
+                    "derive",
+                    &[Dep {
+                        features: &["arbitrary_precision"],
+                        ..dep("serde_json", None)
+                    }],
+                )
+            },
+        ])?;
+        assert_that!(
+            findings(&graph, &deny("arbitrary_precision", &[]))?,
+            elements_are![(
+                eq(&true),
+                all!(
+                    contains_substring(" derive\n"),
+                    not(contains_substring(" app\n"))
+                )
+            )]
+        );
         Ok(())
     }
 
